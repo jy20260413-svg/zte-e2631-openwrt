@@ -37,6 +37,12 @@ jobs:
         run: |
           cp ze-adaptation/seed/ze.config "$E2631_TREE/.config"
           bash scripts/build.sh
+      - name: Dump build errors on failure
+        if: failure()
+        run: |
+          L=$(ls -t "$E2631_OUT"/build-*/world.log 2>/dev/null | head -1)
+          echo "=== $L ==="
+          grep -n -B3 -A8 -i -e "error" -e "recursive" -e "undefined" "$L" | head -150 || tail -100 "$L"
       - name: Collect artifacts
         run: |
           mkdir -p ze-out
