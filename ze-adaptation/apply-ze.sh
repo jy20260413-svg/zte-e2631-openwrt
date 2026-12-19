@@ -26,6 +26,13 @@ if [ -f "$NET" ] && ! grep -q "cmcc,rax3000ze" "$NET"; then
   sed -i.bak 's|^\*)|cmcc,rax3000ze)\n\tucidef_set_interface lan device "lan1 lan2 lan3" ipaddr "192.168.10.1"\n\tucidef_set_interface_wan "wan"\n\t;;\n*)|' "$NET"
 fi
 
+# 2c. Drop vendored luci-app-homeproxy: its kconfig dependency cycle with
+#     sing-box variants breaks .config generation unless explicitly =m-set
+#     (upstream e2631.config does that). Ze ships no proxy plugins; removing
+#     the package breaks the cycle for any config and skips the sing-box
+#     compile. Nothing in the overlay depends on it.
+rm -rf "$TREE/package/luci/luci-app-homeproxy"
+
 # 3. packer into repo host/ (Node >= 20.15)
 cp "$HERE/host/ze-pack.mjs" "$REPO/host/"
 
