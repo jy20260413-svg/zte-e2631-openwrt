@@ -20,6 +20,12 @@ MK="$TREE/target/linux/sanechips/image/Makefile"
 grep -q "Makefile.ze" "$MK" || \
   sed -i.bak 's|^\$(eval \$(call BuildImage))|include $(TOPDIR)/target/linux/sanechips/image/Makefile.ze\n$(eval $(call BuildImage))|' "$MK"
 
+# 2b. board.d network case for Ze (WAN=switch port0, LAN=ports1-3)
+NET="$TREE/target/linux/sanechips/base-files/etc/board.d/02_network"
+if [ -f "$NET" ] && ! grep -q "cmcc,rax3000ze" "$NET"; then
+  sed -i.bak 's|^\*)|cmcc,rax3000ze)\n\tucidef_set_interface lan device "lan1 lan2 lan3" ipaddr "192.168.10.1"\n\tucidef_set_interface_wan "wan"\n\t;;\n*)|' "$NET"
+fi
+
 # 3. packer into repo host/ (Node >= 20.15)
 cp "$HERE/host/ze-pack.mjs" "$REPO/host/"
 
