@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * CMCC RAX3000Ze (ZXW.ZD.01 / HW ZXW.02.01, ODM "CH"): dual-band Wi-Fi 6
+ * router on Sanechips ZX279128R — same die as ZX279128S (vendor official
+ * statement; treat all peripherals as S). 512 MiB DDR, 128 MiB SPI NAND,
+ * 1 WAN + 3 LAN via integrated GbE PHYs, MT7916 Wi-Fi (PCIe 14c3:7906 +
+ * 14c3:790a, identical to E2631).
+ *
+ * Derived from zx279128s-zte-zxhn-e2631.dts (community-verified on E2631).
+ * Ze-specific facts below were measured on a live unit 2026-12-20 via the
+ * stock telnet root shell (/proc/mtd, /proc/capability, /proc/cpuinfo,
+ * paramtag dump, appended DTB extracted from stock kernel0). Sources noted
+ * per item. UNVERIFIED items are marked — confirm on first UART boot.
+ *
+ * Boot chain (stock): CMCRV5.1.0 U-Boot -> env bootcmd loads kernel0 to
+ * 0x44000000, bootm 0x440001e0 (skips 480-byte CMCC container header),
+ * bootargs root=/dev/mtdblock5 ro rootfstype=squashfs mem=512M.
+ * Slot 1 boot = root=/dev/mtdblock6 + kernel1 image (BCB / bootcmd env).
+ * mtd indices below MUST match stock so mtdblock5/6 keep their meaning.
+ */
+
+/dts-v1/;
+
+#include "zte/zx279128s.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+
+/ {
+	model = "CMCC RAX3000Ze";
+	compatible = "cmcc,rax3000ze", "zte,zx279128s";
+
+	aliases {
+		ethernet0 = &gmac;
+		serial0 = &serial0;
+		serial1 = &serial1;
+		/* LED aliases omitted: Ze LED GPIOs not yet harvested (no
+		 * /proc/zte/ledkey_m on this kernel). Add after first boot. */
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		/* MEASURED: /proc/meminfo MemTotal 496036 kB; uboot env
+		 * memsize=512M; stock cmdline mem=512M. (Stock DTB itself
+		 * conservatively declares 128M and relies on the cmdline
+		 * override — same pattern the E2631 port documented.) */
+		reg = <0x40000000 0x20000000>;
+	};
+
+	/* TODO(first-boot): gpio-leds + gpio-keys-polled.
+	 * Ze has no /proc/zte/ledkey_m; harvest GPIOs from OpenWrt's own
+	 * gpio debugfs once booted (NEVER poke GPIO bank registers under
+	 * the vendor kernel — E2631 docs: reads hang the SoC + watchdog).
+	 * Reset button is required for failsafe; until mapped, trigger
+	 * failsafe from the UART console. E2631 reference: reset gpio1 2,
+	 * wps gpio1 4, LEDs gpio3 12 / gpio2 8 / gpio0 8 (active low). */
+};
+
+/*
+ * Port mapping — MEASURED on live Ze (brctl show + /proc/capability/
+ * ethernetmac + ifconfig):
+ *   br0 members = eth1, eth2, eth3  => switch ports 1/2/3 = LAN
+ *   eth0 absent until WAN configured => switch port 0 = WAN
+ *   (OPPOSITE of E2631 where port 3 is WAN!)
+ * /proc/capability/ethernetmac lists eth0..eth3 -> Port 0..3, all GMII,
+ * all internal ZTE PHYs (no external PHY; portinfo: ge=4, usb=0).
+ * MDIO addresses 0xa..0xd assumed from E2631/H3600 — UNVERIFIED on Ze;
+ * first boot must show 0-000a..0-000d with sanechips GbPHY ids.
+ *
+ * MACs: stock paramtag (TLV, jffs2 "parameter tags" partition) holds 8
+ * MACs 54:4D:D4:EB:43:AA..B1; br0=AA, eth1=AE. No raw nvmem source (jffs2
+ * relocates data), so bring-up uses fixed local addresses: LAN=base AA,
+ * WAN=base+1 AB. TODO: userspace script to read /tagparam/paramtag and
+ * assign per-port MACs (indices 0..7) for a community-shippable port.
+ */
+&gmac {
+	status = "okay";
+
+	idm {
+		interrupts = <GIC_SPI 38 IRQ_TYPE_LEVEL_HIGH>;
+		dma-coherent;
+	};
+};
+
+&gmac_port0 {
+	label = "wan";
+	phy-handle = <&phy10>;
+	phy-mode = "internal";
+	local-mac-address = [54 4d d4 eb 43 ab];
+	status = "okay";
+};
+
+&gmac_port1 {
+	label = "lan1";
+	phy-handle = <&phy11>;
+	phy-mode = "internal";
+	local-mac-address = [54 4d d4 eb 43 aa];
+	status = "okay";
+};
+
+&gmac_port2 {
+	label = "lan2";
+	phy-handle = <&phy12>;
+	phy-mode = "internal";
+	local-mac-address = [54 4d d4 eb 43 aa];
+	status = "okay";
+};
+
+&gmac_port3 {
+	label = "lan3";
+	phy-handle = <&phy13>;
+	phy-mode = "internal";
+	local-mac-address = [54 4d d4 eb 43 aa];
+	status = "okay";
+};
+
+&gmac_port4 {
+	status = "disabled";
+};
+
+/* UART: MEASURED — stock console ttyAMA0,115200n8, getty resident;
+ * serial0 @94404000 (ZTE custom PL011, same as E2631/H3600). Without
+ * status="okay" there is no console at all (E2631 lesson). */
+&serial0 {
+	status = "okay";
+};
+
+&serial1 {
+	status = "okay";
+};
+
+&mdio {
+	status = "okay";
+
+	phy10: ethernet-phy@a {
+		reg = <10>;
+	};
+
+	phy11: ethernet-phy@b {
+		reg = <11>;
+	};
+
+	phy12: ethernet-phy@c {
+		reg = <12>;
+	};
+
+	phy13: ethernet-phy@d {
+		reg = <13>;
+	};
+};
+
+/*
+ * MT7916 Wi-Fi — MEASURED: PCIe IDs 14c3:7906 (0000:00:00.0) + 14c3:790a
+ * (0000:01:00.0), identical to E2631 (dual HIF, 5G on second function).
+ * Stock calibration lives in the jffs2 "wlan" partition as FILES:
+ * MT7916_EEPROM.bin (4 KiB) + wifi_cal (2 B) + l1profile_7916_dual.dat.
+ * TODO(first-boot): hotplug script to mount mtd9 (jffs2) and feed
+ * MT7916_EEPROM.bin to mt76 (E2631 uses a raw caldata partition instead;
+ * its 11-mt76-caldata script needs a Ze variant). EEPROM backed up at
+ * ~/router-ze-recon/backups/MT7916_EEPROM.bin.
+ *
+ * reset/enable GPIOs: UNVERIFIED on Ze — E2631 values (gpio3 5 reset
+ * active-low, gpio3 7 enable active-high) carried over as first guess.
+ * If lspci shows no 14c3 endpoints on first boot, these lines are the
+ * first suspect (enable low = chip powered down).
+ */
+&pcie0 {
+	reset-gpios = <&gpio3 5 GPIO_ACTIVE_LOW>;
+	enable-gpios = <&gpio3 7 GPIO_ACTIVE_HIGH>;
+	phys = <&crm1_pcie0_phy>;
+	phy-names = "pcie";
+	dma-coherent;
+	status = "okay";
+};
+
+&pcie1 {
+	phys = <&crm1_pcie1_phy>;
+	phy-names = "pcie";
+	dma-coherent;
+	status = "okay";
+};
+
+/* Coherent PCIe DMA via ACP window — SoC-level, same die as E2631. */
+&{/soc} {
+	acp@a20000 {
+		compatible = "zte,zx279128s-acp";
+		reg = <0x00a20000 0x100>;
+	};
+};
+
+/* topcrm OF_POPULATED workaround (syscon second handle for PCIe PHYs +
+ * reboot) — SoC-level, identical to E2631; see its DTS for the full
+ * explanation. Without this: no Wi-Fi PHYs, no software reboot. */
+/ {
+	soc {
+		crm1: syscon@94000000 {
+			compatible = "syscon", "simple-mfd";
+			reg = <0x94000000 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			reboot {
+				compatible = "syscon-reboot";
+				offset = <0x44>;
+				mask = <0x1>;
+				value = <0x1>;
+			};
+
+			crm1_pcie0_phy: phy@0 {
+				compatible = "zte,zx279128s-pcie-phy";
+				reg = <0>;
+				#phy-cells = <0>;
+			};
+
+			crm1_pcie1_phy: phy@1 {
+				compatible = "zte,zx279128s-pcie-phy";
+				reg = <1>;
+				#phy-cells = <0>;
+			};
+		};
+	};
+};
+
+/* No USB populated (portinfo usb=0). Stock kernel has dwc2 built in but
+ * E2631 family docs warn probing unpopulated controllers hangs the SoC.
+ * Leave disabled. */
+&usb {
+	status = "disabled";
+};
+
+&spifc {
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <2>;
+		spi-tx-bus-width = <1>;
+		/* NAND part: UNVERIFIED on Ze (stock dmesg ring had wrapped).
+		 * E2631 = HYF1GQ4UTACAE (manuid 0x01, chipid 0x15), H3600 =
+		 * HYF1GQ4UDACAE (0xc9/0x21), both 128 MiB / 2 KiB page /
+		 * 128 KiB erase via this controller. Read manuid/chipid from
+		 * the U-Boot boot log on UART before trusting bad-block
+		 * handling. Erase block size confirmed 0x20000 via /proc/mtd. */
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			/* MEASURED: stock /proc/mtd, 12 entries, indices MUST
+			 * match (uboot bootargs use root=/dev/mtdblock5|6).
+			 * Ze uses SEPARATE kernel/rootfs A/B partitions (NOT
+			 * E2631's whole-image slots) + CMCC 480-byte container
+			 * header on each kernel partition. */
+
+			partition@0 {
+				label = "whole-flash";
+				reg = <0x0000000 0x8000000>;
+				read-only;
+			};
+
+			partition@200000 {
+				label = "u-boot";
+				reg = <0x0000000 0x200000>;
+				read-only;
+				/* saved env block at partition+0x180000 (bootcmd,
+				 * memsize=512M, TFTP recovery vars); BCB
+				 * configfile=zxic_pubconfig.bcb */
+			};
+
+			partition@400000 {
+				label = "parameter-tags";
+				reg = <0x0200000 0x200000>;
+				read-only;
+				/* jffs2; paramtag TLV file: 8 MACs (AA..B1), SN,
+				 * SSIDs, keys, model, vid=0x20460. Device
+				 * identity — NEVER overwrite. */
+			};
+
+			partition@600000 {
+				label = "kernel0";
+				reg = <0x0400000 0x500000>;
+				read-only;
+				/* STOCK slot A kernel: 480B CMCC header + uImage
+				 * (load 0x40008000). Protected: never write. */
+			};
+
+			partition@900000 {
+				label = "kernel1";
+				reg = <0x0900000 0x500000>;
+				/* OPENWRT slot B kernel — flash target (ze-pack.mjs
+				 * output). Writable on purpose. */
+			};
+
+			partition@e00000 {
+				label = "rootfs0";
+				reg = <0x0e00000 0x2000000>;
+				read-only;
+				/* STOCK slot A rootfs (squashfs). Protected. */
+			};
+
+			partition@2e00000 {
+				label = "rootfs1";
+				reg = <0x2e00000 0x2000000>;
+				/* OPENWRT slot B rootfs: squashfs at start, then
+				 * fstools squashfs-split creates rootfs_data
+				 * overlay in the remainder (~32 MiB total,
+				 * generous vs E2631's 17 MiB window). Do NOT
+				 * declare a separate rootfs_data partition. */
+			};
+
+			partition@4e00000 {
+				label = "usercfg";
+				reg = <0x4e00000 0x500000>;
+				read-only;
+				/* jffs2, stock user config DB (encrypted XML). */
+			};
+
+			partition@5300000 {
+				label = "others";
+				reg = <0x5300000 0x100000>;
+				read-only;
+				/* ZXICVID magic @+0x80000: board vid 0x00020460
+				 * (=132192, matches /proc/capability/boardtype).
+				 * pc MTD lock also lives here. Keep read-only;
+				 * slot switching done via U-Boot env on UART. */
+			};
+
+			partition@5400000 {
+				label = "wlan";
+				reg = <0x5400000 0x300000>;
+				read-only;
+				/* jffs2: MT7916_EEPROM.bin / wifi_cal / profiles.
+				 * Wi-Fi calibration — NEVER overwrite. */
+			};
+
+			partition@5700000 {
+				label = "middleware";
+				reg = <0x5700000 0x100000>;
+				read-only;
+			};
+
+			partition@5800000 {
+				label = "versionbackup";
+				reg = <0x5800000 0x2000000>;
+				read-only;
+				/* jffs2 + loop-mounted CMCC framework squashfs
+				 * (stock cloud middleware). Left untouched. */
+			};
+
+			/* 0x7800000..0x8000000 (8 MiB) unpartitioned, as stock. */
+		};
+	};
+};
+
+/* PL310 IO read lock — SoC-level, from E2631 (base tree patch 004/005). */
+&l2cc {
+	zte,l2c-io-read-lock;
+};

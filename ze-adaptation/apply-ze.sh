@@ -1,0 +1,40 @@
+#!/bin/bash
+# apply-ze.sh — install RAX3000Ze adaptation into a cloned
+# zte-e2631-openwrt repo + its bootstrapped OpenWrt base tree.
+# Run from the repo root AFTER `make bootstrap` (base tree present).
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(pwd)"
+TREE="${E2631_TREE:-$REPO/../openwrt}"
+
+[ -d "$TREE/target/linux/sanechips" ] || { echo "base tree not found at $TREE — run make bootstrap first"; exit 1; }
+
+# 1. board DTS
+cp "$HERE/overlay/target/linux/sanechips/dts/zx279128s-cmcc-rax3000ze.dts" \
+   "$TREE/target/linux/sanechips/dts/"
+
+# 2. device recipe: copy Makefile.ze and include it before BuildImage
+cp "$HERE/overlay/target/linux/sanechips/image/Makefile.ze" \
+   "$TREE/target/linux/sanechips/image/"
+MK="$TREE/target/linux/sanechips/image/Makefile"
+grep -q "Makefile.ze" "$MK" || \
+  sed -i.bak 's|^\$(eval \$(call BuildImage))|include $(TOPDIR)/target/linux/sanechips/image/Makefile.ze\n$(eval $(call BuildImage))|' "$MK"
+
+# 3. packer into repo host/ (Node >= 20.15)
+cp "$HERE/host/ze-pack.mjs" "$REPO/host/"
+
+# 4. seed config + header template (template stays LOCAL, never commit:
+#    it is extracted from your own unit's stock firmware)
+cp "$HERE/seed/ze.config" "$REPO/seed/"
+mkdir -p "$REPO/seed/local"
+cp "$HERE/seed/ze-header-template.bin" "$REPO/seed/local/" 2>/dev/null || \
+  echo "NOTE: put your own 480-byte stock kernel0 header at seed/local/ze-header-template.bin"
+
+# 5. workflow
+mkdir -p "$REPO/.github/workflows"
+cp "$HERE/.github/workflows/ze-firmware.yml" "$REPO/.github/workflows/"
+
+echo "Ze adaptation applied."
+echo "Build:  cp seed/ze.config $TREE/.config && bash scripts/build.sh"
+echo "Pack:   node host/ze-pack.mjs pack <uImage> <squashfs> seed/local/ze-header-template.bin kernel1.bin rootfs1.bin"
+echo "Selftest: node host/ze-pack.mjs selftest <stock kernel0 dump> <stock rootfs0 dump>"

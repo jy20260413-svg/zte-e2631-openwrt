@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# CMCC RAX3000Ze additions. apply-ze.sh makes the base
+# target/linux/sanechips/image/Makefile include this file just before
+# $(eval $(call BuildImage)).
+#
+# Ze stores kernel and rootfs in SEPARATE A/B partitions (kernel0/1 5M,
+# rootfs0/1 32M), each kernel wrapped in a 480-byte CMCC container header.
+# The header is NOT applied here: the build produces the plain uImage +
+# squashfs; host/ze-pack.mjs wraps them locally with a template extracted
+# from the unit's own stock kernel0 (not redistributed, same policy as
+# E2631's vendor template).
+
+define Device/cmcc_rax3000ze
+  DEVICE_VENDOR := CMCC
+  DEVICE_MODEL := RAX3000Ze
+  DEVICE_DTS := zx279128s-cmcc-rax3000ze
+  DEVICE_DTS_DIR := $(TOPDIR)/target/linux/sanechips/dts
+  # 5 MiB kernel partition minus 480B header, uImage header and alignment
+  # margin. Oversized kernels must fail the build, not overflow the slot.
+  KERNEL_SIZE := 5056k
+  KERNEL := kernel-bin | append-dtb | uImage none | check-size $$(KERNEL_SIZE)
+  KERNEL_INITRAMFS := kernel-bin | append-dtb | uImage-ramboot
+  # MT7916AN+MT7976DN (Filogic 630): mt7915e binds 14c3:7906/790a,
+  # firmware is the mt7916_*.bin set. No e2631-fwslot/luci-app-e2631:
+  # Ze slot switching is BCB/CMCRV-uboot based (UART-era tooling later).
+  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7916-firmware kmod-nft-offload \
+	libustream-mbedtls \
+	luci luci-i18n-base-zh-cn luci-proto-ppp luci-app-ttyd ttyd \
+	luci-theme-argon luci-theme-bootstrap
+  IMAGES := sysupgrade.bin
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+endef
+TARGET_DEVICES += cmcc_rax3000ze
