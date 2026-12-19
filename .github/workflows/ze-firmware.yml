@@ -36,6 +36,7 @@ jobs:
       - name: Build (Ze seed config)
         run: |
           cp ze-adaptation/seed/ze.config "$E2631_TREE/.config"
+          make -C "$E2631_TREE" defconfig
           bash scripts/build.sh
       - name: Dump build errors on failure
         if: failure()
