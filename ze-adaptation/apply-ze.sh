@@ -32,6 +32,10 @@ fi
 #     the package breaks the cycle for any config and skips the sing-box
 #     compile. Nothing in the overlay depends on it.
 rm -rf "$TREE/package/luci/luci-app-homeproxy"
+# the luci/packages FEEDS carry their own copies (bootstrap clones them);
+# remove sources + installed symlinks so kconfig never sees the cycle
+find "$TREE/feeds" -maxdepth 3 -type d \( -name "*homeproxy*" -o -name "sing-box" \) -exec rm -rf {} + 2>/dev/null || true
+find "$TREE/package/feeds" -maxdepth 2 \( -name "*homeproxy*" -o -name "sing-box*" \) -exec rm -rf {} + 2>/dev/null || true
 
 # 3. packer into repo host/ (Node >= 20.15)
 cp "$HERE/host/ze-pack.mjs" "$REPO/host/"
